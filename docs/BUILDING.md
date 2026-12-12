@@ -76,8 +76,10 @@ A change to the controls is made in `tools/gen-inputs.py`, which writes
   The native run's pictures at a few frames stay in `build/gate`
   (`<set>-<frame>.tga`; `tools/tga2png.py` makes PNGs of them).
 - `tests/run-frontend.sh --chimera-root <chimera> [--qt <Qt lib folder>]`:
-  the package through `chimera-run` and through Chimera's window, headless.
-  It writes nothing in the Chimera checkout. With `SUPERMODEL_ROMS` naming
+  the package through `chimera-run` and through Chimera's window, headless,
+  and Chimera's turbo states check on the test program's movie
+  (`engine:turbo-states`: a savestate is the same bytes whether the frames
+  before it were drawn or not). It writes nothing in the Chimera checkout. With `SUPERMODEL_ROMS` naming
   a folder that holds vf3.zip it also plays vf3's fight from a project,
   replays the movie chimera-run recorded in a new process, and opens the
   project in the window.

@@ -8,10 +8,10 @@
  *   the OpenGL   Mesa's llvmpipe behind OSMesa, compiled into the core: a
  *                core profile 4.1 context, as upstream asks SDL for, drawing
  *                into memory the core holds;
- *   the picture  read back after each frame (EndFrameVideo), top row first;
- *                with rendering off (turbo) the frame is not drawn at all,
- *                as upstream's BeginFrameVideo can say, and the last picture
- *                stays;
+ *   the picture  drawn on every frame, and copied out after it
+ *                (EndFrameVideo), top row first; with rendering off (turbo)
+ *                only the copy is skipped, and the last picture stays. The
+ *                picture and the switch are in no savestate;
  *   the sound    each frame's samples, mixed to stereo as upstream mixes
  *                for two speakers, 16-bit, 44100 Hz;
  *   threads      none: the core runs every board in turn on the one thread
@@ -61,8 +61,13 @@ namespace
 	OSMesaContext g_gl;
 	uint8_t *g_surface;
 	unsigned g_width, g_height;
-	uint32_t *g_picture;
-	bool g_render = true;
+	// The picture handed out, and whether the frontend will look at it: in
+	// no savestate (ECL_INVISIBLE, alloc_invisible). A Turbo seek runs frames
+	// with drawing off and stores states on the way; they must be the same
+	// bytes as states stored after the same frames drawn. Every frame writes
+	// the whole picture again and nothing reads it back.
+	ECL_INVISIBLE uint32_t *g_picture;
+	ECL_INVISIBLE bool g_noRender;
 
 	// at most a frame of 45 Hz (upstream's MAX_SAMPLES_PER_FRAME), stereo
 	const unsigned kMaxSamples = 44100 / 45 + 1;
@@ -97,7 +102,7 @@ bool chimera_gl_create(unsigned width, unsigned height)
 	g_width = width;
 	g_height = height;
 	g_surface = (uint8_t *)calloc((size_t)width * height, 4);
-	g_picture = (uint32_t *)calloc((size_t)width * height, 4);
+	g_picture = (uint32_t *)alloc_invisible((size_t)width * height * 4);
 	if (!OSMesaMakeCurrent(g_gl, g_surface, GL_UNSIGNED_BYTE, (GLsizei)width, (GLsizei)height))
 	{
 		ErrorLog("OSMesa refused the picture's surface");
@@ -124,20 +129,24 @@ bool chimera_gl_create(unsigned width, unsigned height)
 	return true;
 }
 
-extern "C" void chimera_set_rendering(int on) { g_render = on != 0; }
+extern "C" void chimera_set_rendering(int on) { g_noRender = on == 0; }
 
+// Every frame is drawn, also one nobody looks at (owner, 2026-12-11).
+// Skipping the renderers left llvmpipe's and the allocator's memory about
+// 25 MB different from a run that drew, so a state stored during a Turbo seek
+// was not the one stored while playing.
 bool BeginFrameVideo()
 {
-	return g_render;
+	return true;
 }
 
 void EndFrameVideo()
 {
-	if (!g_render)
-		return;
 	// OSMesa draws straight into the core's surface: once OpenGL has
 	// finished, the picture is there, bottom row first
 	glFinish();
+	if (g_noRender)
+		return;
 	const uint32_t *src = (const uint32_t *)g_surface;
 	for (unsigned y = 0; y < g_height; y++)
 	{

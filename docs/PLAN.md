@@ -955,3 +955,63 @@ Model 2, with this program in place of a game: it is the better proved of the tw
 **Not done:** the Model 1 and Model 2's network (a link between cabinets: no network in
 the sandbox), the debugger, the PRO-1000 (refused: `error.not_supported`), the legacy 3D
 renderer. Windows and macOS builds were not made.
+
+## 2026-12-11: every frame is drawn (owner, 2026-12-11)
+
+Decision (owner, 2026-12-11): the core always draws. The renderers draw
+every frame, also one nobody looks at; a frame not looked at skips only the
+copy of the picture out of OSMesa's buffer.
+
+**Why.** Chimera's Turbo seek runs frames with `SetRenderingEnabled(0)` and
+stores savestates on the way, and TAStudio's state history compares them
+with states stored after the same frames drawn. `chimera-run
+--check-turbo-states` plays a movie both ways and compares the bytes. Until
+now `BeginFrameVideo` returned false with drawing off, so Supermodel skipped
+its renderers altogether, and llvmpipe, Mesa and the memory allocator were
+left with other memory in use. On the Model 3 test program's movie (the
+package published on 2026-11-28, 9bc9dac), the states at frames 100, 200
+and 299 differed by about 25 MB in 1,060 places: Mesa and LLVM statics
+(`lp_dummy_tile`, `st_update_functions`, ...), the heap, the switch
+`g_render`, and the page map. The picture handed out (`g_picture`, 761,856
+bytes at 496x384) was in the state too.
+
+**What changed** (`waterbox/core/chimera_osd.cpp`):
+
+- `BeginFrameVideo` always returns true, and `EndFrameVideo` always waits
+  for OpenGL (`glFinish`); only the copy into the picture is skipped when
+  nobody looks.
+- The picture is made with `alloc_invisible` and the switch (`g_noRender`)
+  is `ECL_INVISIBLE`: no savestate holds them. Every drawn frame writes the
+  whole picture again, and nothing reads it back. The surface OSMesa draws
+  into (`g_surface`) stays in the state: it is drawn on every frame now.
+- `tests/run-frontend.sh` runs the check at frames 100, 200 and 299
+  (`engine:turbo-states`), and the workflow asks for it by name.
+
+**Measured** (jaffanator01, shared, load average about 270; `chimera-run`,
+the 300-frame movie of the test program, three runs each, before and after
+one after the other):
+
+| | before | after |
+|---|---|---|
+| Turbo, no frame drawn | 12.93, 12.46, 13.09 s | 21.96, 22.66, 22.48 s |
+| every frame drawn | 21.94, 22.30, 22.64 s | 21.85, 22.28, 22.00 s |
+| the check, frames 100, 200, 299 | differs at all three (58 s) | the same at all three (33 s) |
+| a savestate at frame 299, drawn | 28,648,914 bytes | 27,882,962 bytes |
+
+A Turbo seek now costs what play costs: about 1.7 times what it did on this
+movie.
+
+**Broken on purpose.** With the picture made by `calloc` and the switch in
+ordinary memory, the check fails at all three frames and names
+`g_noRender` (1 byte) and the picture's 765,952 bytes on the heap.
+
+**Tested:** `tests/run-frontend.sh` 10 passed, 0 failed, 2 skipped (vf3, no
+ROM set here), `engine:turbo-states` included (with the build from before
+this change: 9 passed, `engine:turbo-states` failing). `waterbox/run-gate.sh`:
+50 passed, 0 failed, 7 skipped (the real games). Chimera's `test-packages`:
+29 passed, 0 failed. All on Chimera 99aae0d5.
+
+**Not proved.** No real game was played (no ROM set here), only the Model 3
+test program; the Model 1 and Model 2 programs were not put through the
+check. The core draws only with its own llvmpipe, so there is no `--gpu`
+run to make. Windows and macOS were not run.

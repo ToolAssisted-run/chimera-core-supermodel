@@ -6,7 +6,8 @@
 #
 # - chimera-run (the engine, no window): a movie from a file and the same
 #   movie in a hand-written project. The last picture must be the native
-#   reference's (run-native) at that frame.
+#   reference's (run-native) at that frame. Then Chimera's turbo states
+#   check on the movie: a state is the same drawn and not drawn.
 # - Chimera's window, run headless (no display needed): the same project
 #   opened and played through Lua, its last picture compared with the
 #   reference's; and the package's bindings becoming Chimera's defaults.
@@ -129,6 +130,18 @@ else
 		report "engine:memory" PASS "after $frames frames the program's frame count reads $bus on the Main RAM bus (the PowerPC's order) and $words in the hidden domain"
 	else
 		report "engine:memory" FAIL "the frame count reads '$bus' on the bus and '$words' in the domain, not $want"
+	fi
+
+	# Chimera's turbo states check: the movie played once drawing every frame
+	# and once drawing none (as a Turbo seek runs it); the states stored on
+	# the frames given must be the same bytes
+	( cd "$work" && timeout 1800 "$crun" --project "$work/movie.chimeraProject" "$pkg" --files "$(dirname "$game")" \
+		--check-turbo-states 100,200,299 > "$work/turbo.log" 2>&1 )
+	rc=$?
+	if [ $rc -eq 0 ] && [ "$(grep -c '^turbo-states frame [0-9]*: the same' "$work/turbo.log")" -eq 3 ]; then
+		report "engine:turbo-states" PASS "frames 100, 200 and 299 of the movie: the same state drawn and not drawn"
+	else
+		report "engine:turbo-states" FAIL "exit $rc: $(grep -m1 -a 'differs\|error' "$work/turbo.log" | cut -c1-160) (build/frontend/turbo.log)"
 	fi
 fi
 
